@@ -19,9 +19,9 @@ class StockPredictor:
         ema26 = df["Close"].ewm(span=26, adjust=False).mean()
         f["macd"] = ema12 - ema26
         delta = df["Close"].diff()
-        gain = delta.clip(lower=0).rolling(14).mean()
-        loss = (-delta.clip(upper=0)).rolling(14).mean()
-        rs = gain / loss.replace(0, 1e-10)
+        gain = delta.clip(lower=0).ewm(alpha=1 / 14, adjust=False).mean()
+        loss = (-delta.clip(upper=0)).ewm(alpha=1 / 14, adjust=False).mean()
+        rs = gain / loss.where(loss != 0, 1e-10)
         f["rsi14"] = 100 - (100 / (1 + rs))
         f["daily_return"] = df["Close"].pct_change()
         f["sentiment"] = sentiment
@@ -50,11 +50,13 @@ class StockPredictor:
         last_row = features.dropna().iloc[[-1]]
         pred = int(self._model.predict(last_row)[0])
         confidence = float(max(self._model.predict_proba(last_row)[0]))
-        return {"trend": self._LABEL_MAP[pred], "confidence": confidence}
+        trend = self._LABEL_MAP.get(pred, "neutral")
+        return {"trend": trend, "confidence": confidence}
 
     def save(self, path: str) -> None:
-        joblib.dump(self._model, path)
+        joblib.dump({"model": self._model, "trained": self._trained}, path)
 
     def load(self, path: str) -> None:
-        self._model = joblib.load(path)
-        self._trained = True
+        state = joblib.load(path)
+        self._model = state["model"]
+        self._trained = state["trained"]
