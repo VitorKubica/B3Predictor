@@ -20,6 +20,8 @@ class RegressionPredictor:
         self._val_mae: float = float("inf")
         self._val_predictions: list[float] = []
         self._val_actuals: list[float] = []
+        self._last_train_index: pd.Index | None = None
+        self._last_features: pd.DataFrame | None = None
 
     def _compute_features(self, df: pd.DataFrame) -> pd.DataFrame:
         f = pd.DataFrame(index=df.index)
@@ -66,6 +68,8 @@ class RegressionPredictor:
         y_train, y_val = y.iloc[:split], y.iloc[split:]
         self._model.fit(X_train, y_train)
         self._trained = True
+        self._last_train_index = df.index
+        self._last_features = features
         y_pred = self._model.predict(X_val)
         self._val_mae = float(np.mean(np.abs(y_pred - y_val.values)))
         self._val_predictions = y_pred.tolist()
@@ -74,7 +78,10 @@ class RegressionPredictor:
     def predict(self, df: pd.DataFrame) -> dict:
         if not self._trained:
             raise RuntimeError("Model must be trained before prediction")
-        features = self._compute_features(df)
+        if self._last_train_index is not None and df.index.equals(self._last_train_index):
+            features = self._last_features
+        else:
+            features = self._compute_features(df)
         last = features.dropna().iloc[[-1]]
         raw_pred = float(self._model.predict(last)[0])
         vol = float(last["volatility_20"].iloc[0])
@@ -95,7 +102,7 @@ class RegressionPredictor:
         else:
             consistency_score = 0.5
         vol = float(last_features["volatility_20"].iloc[0])
-        volatility_score = 1 / (1 + vol)
+        volatility_score = 1 / (1 + vol * 100)
         rsi = float(last_features["rsi14"].iloc[0])
         if rsi > 70:
             signal_score = float(np.clip((rsi - 70) / 30, 0, 1))
