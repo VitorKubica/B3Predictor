@@ -9,13 +9,16 @@ def sample_ohlcv() -> pd.DataFrame:
     np.random.seed(42)
     dates = pd.date_range(start="2024-01-01", periods=60, freq="B")
     close = 100 + np.cumsum(np.random.randn(60) * 0.5)
+    open_ = close + np.random.randn(60) * 0.3
+    high = np.maximum(close, open_) + np.abs(np.random.randn(60)) * 0.3
+    low = np.minimum(close, open_) - np.abs(np.random.randn(60)) * 0.3
     return pd.DataFrame(
         {
-            "Open": close + np.random.randn(60) * 0.3,
-            "High": close + np.abs(np.random.randn(60)) * 0.5,
-            "Low": close - np.abs(np.random.randn(60)) * 0.5,
+            "Open": open_,
+            "High": high,
+            "Low": low,
             "Close": close,
-            "Volume": np.random.randint(1_000_000, 10_000_000, 60),
+            "Volume": np.random.randint(1_000_000, 10_000_000, 60).astype(float),
         },
         index=dates,
     )
