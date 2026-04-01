@@ -79,6 +79,7 @@ def test_news_endpoint_returns_200(app):
     assert response.status_code == 200
     data = response.json()
     assert data["ticker"] == "AAPL"
+    assert len(data["articles"]) == 1
     assert data["articles"][0]["sentiment_score"] == 0.65
 
 
@@ -89,4 +90,14 @@ def test_predict_endpoint_validates_days_back_bounds(app):
     assert response.status_code == 422
     # days_back=366 violates le=365
     response = client.post("/predict/", json={"ticker": "AAPL", "days_back": 366})
+    assert response.status_code == 422
+
+
+def test_news_endpoint_validates_days_back_bounds(app):
+    client = TestClient(app)
+    # days_back=0 violates ge=1
+    response = client.get("/news/AAPL?days_back=0")
+    assert response.status_code == 422
+    # days_back=31 violates le=30
+    response = client.get("/news/AAPL?days_back=31")
     assert response.status_code == 422
