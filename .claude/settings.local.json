@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cd:*)",
+      "Bash(pip install:*)",
+      "Bash(python -m pip install -r requirements.txt)",
+      "Bash(python -c \"import fastapi, pandas, sklearn, yfinance, vaderSentiment; print\\(''OK''\\)\")",
+      "Bash(python -m pytest tests/conftest.py::sample_ohlcv -v)",
+      "Bash(python -c \"from config import settings; print\\(''Config loaded successfully''\\); print\\(f''news_api_key={settings.news_api_key!r}''\\)\")",
+      "Bash(python:*)",
+      "Bash(git add:*)",
+      "Bash(git commit -m \"Fix quality issues: OHLCV bounds, gitignore, and remove tests/__init__.py:*)",
+      "Bash(pytest:*)",
+      "Bash(git commit:*)",
+      "Bash(git init:*)",
+      "Bash(*)",
+      "Bash(ls:*)",
+      "Bash(.venv/Scripts/pip install:*)"
+    ]
+  }
+}
