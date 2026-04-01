@@ -1,3 +1,4 @@
+import pandas as pd
 from integrations.stock_client import StockClient
 
 
@@ -14,7 +15,7 @@ class StockService:
                 "high": float(row["High"]),
                 "low": float(row["Low"]),
                 "close": float(row["Close"]),
-                "volume": int(row["Volume"]),
+                "volume": int(row["Volume"]) if pd.notna(row["Volume"]) else 0,
             }
             for idx, row in df.iterrows()
         ]

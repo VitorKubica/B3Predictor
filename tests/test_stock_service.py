@@ -29,3 +29,10 @@ def test_get_stock_data_numeric_types(service):
     point = result["data"][0]
     assert isinstance(point["open"], float)
     assert isinstance(point["volume"], int)
+
+
+def test_get_stock_data_date_format(service):
+    import re
+    result = service.get_stock_data("AAPL", "3mo")
+    for point in result["data"]:
+        assert re.match(r"^\d{4}-\d{2}-\d{2}$", point["date"]), f"Bad date format: {point['date']}"
