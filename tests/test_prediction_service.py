@@ -49,4 +49,14 @@ def test_predict_trains_model_before_predicting(service):
 
 def test_predict_passes_sentiment_to_predictor(service):
     service.predict("AAPL", days_back=30)
-    service._news_service.get_aggregate_sentiment.assert_called_once_with("AAPL", days_back=7)
+    service._news_service.get_aggregate_sentiment.assert_called_once_with("AAPL", days_back=30)
+
+
+def test_predict_raises_on_empty_stock_data():
+    stock_service = MagicMock()
+    stock_service.get_stock_data.return_value = {"ticker": "AAPL", "period": "3mo", "data": []}
+    news_service = MagicMock()
+    predictor = MagicMock()
+    service = PredictionService(stock_service, news_service, predictor)
+    with pytest.raises(ValueError, match="No stock data"):
+        service.predict("AAPL")

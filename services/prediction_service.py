@@ -17,7 +17,10 @@ class PredictionService:
 
     def predict(self, ticker: str, days_back: int = 30) -> dict:
         stock_data = self._stock_service.get_stock_data(ticker, period="3mo")
-        sentiment = self._news_service.get_aggregate_sentiment(ticker, days_back=7)
+        if not stock_data["data"]:
+            raise ValueError(f"No stock data available for ticker '{ticker}'")
+
+        sentiment = self._news_service.get_aggregate_sentiment(ticker, days_back=days_back)
 
         df = pd.DataFrame(stock_data["data"])
         df["date"] = pd.to_datetime(df["date"])
