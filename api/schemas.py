@@ -1,9 +1,11 @@
 from pydantic import BaseModel, Field
 from typing import Literal
 
+_TICKER_FIELD = Field(..., max_length=20, pattern=r"^[A-Z0-9.\-\^=]+$")
+
 
 class PredictRequest(BaseModel):
-    ticker: str
+    ticker: str = _TICKER_FIELD
     days_back: int = Field(default=30, ge=1, le=365)
 
 
