@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from integrations.stock_client import StockClient
 from models.regression_predictor import RegressionPredictor
@@ -23,7 +23,7 @@ class BulkPredictionService:
         self._refreshing = False
 
     async def get_predictions(self) -> dict:
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         cache_valid = (
             self._cache is not None
             and self._cache_computed_at is not None
@@ -44,7 +44,7 @@ class BulkPredictionService:
         try:
             results = await asyncio.to_thread(self._compute_all)
             self._cache = results
-            self._cache_computed_at = datetime.utcnow()
+            self._cache_computed_at = datetime.now(timezone.utc)
         finally:
             self._refreshing = False
 
@@ -80,5 +80,5 @@ class BulkPredictionService:
         return {
             "computed_at": self._cache_computed_at.isoformat() + "Z",
             "is_stale": is_stale,
-            "predictions": self._cache,
+            "predictions": list(self._cache),
         }

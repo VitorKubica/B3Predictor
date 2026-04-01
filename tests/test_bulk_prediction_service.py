@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -35,7 +35,7 @@ async def test_cold_cache_computes_and_returns(monkeypatch):
 async def test_valid_cache_returns_without_computing(monkeypatch):
     service = _make_service()
     service._cache = _sample_predictions()
-    service._cache_computed_at = datetime.utcnow()
+    service._cache_computed_at = datetime.now(timezone.utc)
     calls = []
     monkeypatch.setattr(service, "_compute_all", lambda: calls.append(1) or _sample_predictions())
     result = await service.get_predictions()
@@ -46,13 +46,14 @@ async def test_valid_cache_returns_without_computing(monkeypatch):
 async def test_stale_cache_returns_stale_true(monkeypatch):
     service = _make_service(ttl=60)
     service._cache = _sample_predictions()
-    service._cache_computed_at = datetime.utcnow() - timedelta(hours=2)
-    task_created = []
+    service._cache_computed_at = datetime.now(timezone.utc) - timedelta(hours=2)
     monkeypatch.setattr(service, "_compute_all", lambda: _sample_predictions())
     with patch("asyncio.create_task") as mock_task:
         result = await service.get_predictions()
         assert result["is_stale"] is True
         mock_task.assert_called_once()
+        args, _ = mock_task.call_args
+        assert asyncio.iscoroutine(args[0])
 
 
 async def test_response_sorted_by_confidence_desc(monkeypatch):
