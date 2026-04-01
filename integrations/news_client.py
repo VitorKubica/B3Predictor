@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from newsapi import NewsApiClient
 
 
@@ -7,7 +7,7 @@ class NewsClient:
         self._client = NewsApiClient(api_key=api_key)
 
     def get_articles(self, query: str, days_back: int = 7) -> list[dict]:
-        from_date = (datetime.now() - timedelta(days=days_back)).strftime("%Y-%m-%d")
+        from_date = (datetime.now(timezone.utc) - timedelta(days=days_back)).strftime("%Y-%m-%d")
         response = self._client.get_everything(
             q=query,
             from_param=from_date,
