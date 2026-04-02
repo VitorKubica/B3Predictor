@@ -1,6 +1,6 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from api.routes import predictions, stocks, news
+from api.routes import predictions, stocks, news, stock_predictions
 
 app = FastAPI(
     title="Stock Market Prediction API",
@@ -8,6 +8,8 @@ app = FastAPI(
     version="1.0.0",
 )
 
+# stock_predictions must be included before stocks to avoid /stocks/{ticker} catching "predictions"
+app.include_router(stock_predictions.router)
 app.include_router(predictions.router)
 app.include_router(stocks.router)
 app.include_router(news.router)

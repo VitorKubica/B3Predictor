@@ -42,3 +42,16 @@ class NewsResponse(BaseModel):
     ticker: str
     days_back: int
     articles: list[ArticleSentiment]
+
+
+class StockPredictionItem(BaseModel):
+    ticker: str
+    price: float
+    prediction: float
+    confidence: float
+
+
+class StockPredictionsResponse(BaseModel):
+    computed_at: str
+    is_stale: bool
+    predictions: list[StockPredictionItem]

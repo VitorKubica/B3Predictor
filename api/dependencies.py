@@ -26,3 +26,18 @@ def get_news_service() -> NewsService:
 
 def get_prediction_service() -> PredictionService:
     return _prediction_service
+
+
+from config import load_tickers
+from services.bulk_prediction_service import BulkPredictionService
+
+_tickers = load_tickers()
+_bulk_prediction_service = BulkPredictionService(
+    stock_client=_stock_client,
+    tickers=_tickers,
+    cache_ttl_minutes=settings.cache_ttl_minutes,
+)
+
+
+def get_bulk_prediction_service() -> BulkPredictionService:
+    return _bulk_prediction_service
