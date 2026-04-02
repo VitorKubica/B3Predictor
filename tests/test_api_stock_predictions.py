@@ -1,9 +1,9 @@
-from unittest.mock import AsyncMock, MagicMock, patch
-
 import pytest
+from unittest.mock import AsyncMock, MagicMock
 from fastapi.testclient import TestClient
 
 from main import app
+from api.dependencies import get_bulk_prediction_service
 
 
 MOCK_RESPONSE = {
@@ -17,26 +17,31 @@ MOCK_RESPONSE = {
 
 
 @pytest.fixture
-def client():
-    return TestClient(app)
-
-
-@pytest.fixture
 def mock_bulk_service():
     service = MagicMock()
     service.get_predictions = AsyncMock(return_value=MOCK_RESPONSE)
     return service
 
 
-def test_get_predictions_returns_200(client, mock_bulk_service):
-    with patch("api.routes.stock_predictions.get_bulk_prediction_service", return_value=mock_bulk_service):
-        response = client.get("/stocks/predictions")
+@pytest.fixture
+def client(mock_bulk_service):
+    app.dependency_overrides[get_bulk_prediction_service] = lambda: mock_bulk_service
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def plain_client():
+    return TestClient(app)
+
+
+def test_get_predictions_returns_200(client):
+    response = client.get("/stocks/predictions")
     assert response.status_code == 200
 
 
-def test_get_predictions_response_schema(client, mock_bulk_service):
-    with patch("api.routes.stock_predictions.get_bulk_prediction_service", return_value=mock_bulk_service):
-        response = client.get("/stocks/predictions")
+def test_get_predictions_response_schema(client):
+    response = client.get("/stocks/predictions")
     data = response.json()
     assert "computed_at" in data
     assert "is_stale" in data
@@ -45,9 +50,8 @@ def test_get_predictions_response_schema(client, mock_bulk_service):
     assert set(first.keys()) == {"ticker", "price", "prediction", "confidence"}
 
 
-def test_get_predictions_sorted_by_confidence(client, mock_bulk_service):
-    with patch("api.routes.stock_predictions.get_bulk_prediction_service", return_value=mock_bulk_service):
-        response = client.get("/stocks/predictions")
+def test_get_predictions_sorted_by_confidence(client):
+    response = client.get("/stocks/predictions")
     predictions = response.json()["predictions"]
     confidences = [p["confidence"] for p in predictions]
     assert confidences == sorted(confidences, reverse=True)
@@ -55,18 +59,19 @@ def test_get_predictions_sorted_by_confidence(client, mock_bulk_service):
 
 def test_get_predictions_does_not_conflict_with_ticker_route(client):
     """Ensure /stocks/predictions is not matched by /stocks/{ticker}."""
-    with patch("api.routes.stock_predictions.get_bulk_prediction_service") as mock_dep:
-        service = MagicMock()
-        service.get_predictions = AsyncMock(return_value=MOCK_RESPONSE)
-        mock_dep.return_value = service
-        response = client.get("/stocks/predictions")
+    response = client.get("/stocks/predictions")
     assert response.status_code == 200
     assert "predictions" in response.json()
 
 
-def test_get_predictions_503_when_service_raises(client):
-    service = MagicMock()
-    service.get_predictions = AsyncMock(side_effect=ValueError("No predictions could be computed for any ticker"))
-    with patch("api.routes.stock_predictions.get_bulk_prediction_service", return_value=service):
-        response = client.get("/stocks/predictions")
-    assert response.status_code == 503
+def test_get_predictions_503_when_service_raises(plain_client):
+    error_service = MagicMock()
+    error_service.get_predictions = AsyncMock(
+        side_effect=ValueError("No predictions could be computed for any ticker")
+    )
+    app.dependency_overrides[get_bulk_prediction_service] = lambda: error_service
+    try:
+        response = plain_client.get("/stocks/predictions")
+        assert response.status_code == 503
+    finally:
+        app.dependency_overrides.clear()
