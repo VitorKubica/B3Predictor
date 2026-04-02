@@ -40,7 +40,7 @@ def _make_repo():
     return repo
 
 
-def _make_service(cache=None, cache_built_at=None, tickers=None):
+def _make_service(cache=None, cache_built_at=None, tickers=None, max_workers=2):
     """
     Build a BulkPredictionService with a mocked repository.
 
@@ -48,11 +48,13 @@ def _make_service(cache=None, cache_built_at=None, tickers=None):
     cache=list           → pre-populated cache
     cache_built_at=now   → cache is fresh (today)
     cache_built_at=yesterday → cache is stale
+    max_workers          → parallelism for _compute_all (2 in tests for speed)
     """
     service = BulkPredictionService(
         stock_client=MagicMock(),
         tickers=tickers or ["PETR4.SA", "VALE3.SA"],
         repository=_make_repo(),
+        max_workers=max_workers,
     )
     if cache is not None:
         service._cache = cache
@@ -262,3 +264,57 @@ def test_persist_all_uses_bulk_methods():
     repo.upsert_stock.assert_not_called()
     repo.save_training_run.assert_not_called()
     repo.save_prediction.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# parallel processing
+# ---------------------------------------------------------------------------
+
+def test_service_accepts_max_workers_param():
+    """BulkPredictionService deve aceitar max_workers no construtor."""
+    service = BulkPredictionService(
+        stock_client=MagicMock(),
+        tickers=["PETR4.SA"],
+        repository=_make_repo(),
+        max_workers=2,
+    )
+    assert service._max_workers == 2
+
+
+def test_service_default_max_workers_is_4():
+    """max_workers padrão deve ser 4."""
+    service = BulkPredictionService(
+        stock_client=MagicMock(),
+        tickers=["PETR4.SA"],
+        repository=_make_repo(),
+    )
+    assert service._max_workers == 4
+
+
+def test_compute_all_processes_all_tickers(monkeypatch):
+    """_compute_all deve processar todos os tickers (com ou sem paralelismo)."""
+    import threading
+
+    call_log: list[str] = []
+    lock = threading.Lock()
+
+    def fake_predict(ticker, pos, total):
+        with lock:
+            call_log.append(ticker)
+        return {
+            "ticker": ticker.replace(".SA", ""),
+            "_raw_ticker": ticker,
+            "price": 10.0,
+            "prediction": 0.5,
+            "confidence": 75.0,
+            "_val_mae": 0.3,
+        }
+
+    service = _make_service(max_workers=2)
+    monkeypatch.setattr(service, "_predict_ticker", fake_predict)
+    monkeypatch.setattr(service, "_persist_all", lambda results: None)
+
+    service._compute_all()
+
+    assert set(call_log) == {"PETR4.SA", "VALE3.SA"}
+    assert len(call_log) == 2

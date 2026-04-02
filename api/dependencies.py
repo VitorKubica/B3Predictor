@@ -48,6 +48,7 @@ def init_bulk_prediction_service(tickers: list[str]) -> None:
         stock_client=_stock_client,
         tickers=tickers,
         repository=_repository,
+        max_workers=settings.batch_max_workers,
     )
 
 

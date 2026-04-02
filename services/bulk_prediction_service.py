@@ -28,11 +28,13 @@ class BulkPredictionService:
         stock_client: StockClient,
         tickers: list[str],
         repository: Repository,
+        max_workers: int = 4,
     ):
         self._client = stock_client
         self._tickers = tickers
         self._repo = repository
         self._refreshing = False
+        self._max_workers = max_workers
 
         # --- in-memory cache ---
         self._cache: list[dict] | None = None
@@ -126,21 +128,30 @@ class BulkPredictionService:
             self._refreshing = False
 
     def _compute_all(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
         total = len(self._tickers)
         logger.info("=" * 60)
-        logger.info("Batch started – %d tickers queued", total)
+        logger.info(
+            "Batch started – %d tickers queued (max_workers=%d)",
+            total, self._max_workers,
+        )
         logger.info("=" * 60)
 
-        results = []
+        results: list[dict] = []
         skipped = 0
 
-        for i, ticker in enumerate(self._tickers, start=1):
-            logger.info("[%d/%d] Processing %s ...", i, total, ticker)
-            item = self._predict_ticker(ticker, i, total)
-            if item is not None:
-                results.append(item)
-            else:
-                skipped += 1
+        with ThreadPoolExecutor(max_workers=self._max_workers) as executor:
+            futures = {
+                executor.submit(self._predict_ticker, ticker, i + 1, total): ticker
+                for i, ticker in enumerate(self._tickers)
+            }
+            for future in as_completed(futures):
+                item = future.result()  # _predict_ticker never raises — always returns dict | None
+                if item is not None:
+                    results.append(item)
+                else:
+                    skipped += 1
 
         logger.info("-" * 60)
         logger.info(
