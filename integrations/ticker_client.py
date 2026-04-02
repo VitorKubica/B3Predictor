@@ -22,10 +22,10 @@ class TickerClient:
             ]
             TickerClient._last_known = tickers
             return tickers
-        except Exception:
+        except httpx.HTTPError:
             if TickerClient._last_known:
                 logger.warning("brapi.dev unreachable — using cached ticker list (%d tickers)", len(TickerClient._last_known))
-                return TickerClient._last_known
+                return list(TickerClient._last_known)
             raise RuntimeError(
                 "Failed to fetch Ibovespa tickers from brapi.dev and no cache available"
             )
