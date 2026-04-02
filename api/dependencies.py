@@ -1,4 +1,4 @@
-from config import settings
+from config import settings, load_tickers
 from integrations.stock_client import StockClient
 from integrations.news_client import NewsClient
 from models.sentiment_analyzer import SentimentAnalyzer
@@ -6,6 +6,7 @@ from models.predictor import StockPredictor
 from services.stock_service import StockService
 from services.news_service import NewsService
 from services.prediction_service import PredictionService
+from services.bulk_prediction_service import BulkPredictionService
 
 _stock_client = StockClient()
 _news_client = NewsClient(api_key=settings.news_api_key)
@@ -27,9 +28,6 @@ def get_news_service() -> NewsService:
 def get_prediction_service() -> PredictionService:
     return _prediction_service
 
-
-from config import load_tickers
-from services.bulk_prediction_service import BulkPredictionService
 
 _tickers = load_tickers()
 _bulk_prediction_service = BulkPredictionService(

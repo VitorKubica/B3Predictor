@@ -58,10 +58,16 @@ def test_get_predictions_sorted_by_confidence(client):
 
 
 def test_get_predictions_does_not_conflict_with_ticker_route(client):
-    """Ensure /stocks/predictions is not matched by /stocks/{ticker}."""
+    """Ensure /stocks/predictions is not matched by /stocks/{ticker}.
+
+    StockDataResponse has a 'period' field; StockPredictionsResponse does not.
+    If the wrong route matched, we'd get a stock-data shape instead.
+    """
     response = client.get("/stocks/predictions")
     assert response.status_code == 200
-    assert "predictions" in response.json()
+    data = response.json()
+    assert "predictions" in data
+    assert "period" not in data  # would be present if /stocks/{ticker} matched
 
 
 def test_get_predictions_503_when_service_raises(plain_client):
