@@ -47,11 +47,34 @@ class NewsResponse(BaseModel):
 class StockPredictionItem(BaseModel):
     ticker: str
     price: float
-    prediction: float
-    confidence: float
+    prediction: float       # raw predicted change % (kept for backwards compat)
+    expected_return: float  # clamped expected return as decimal (e.g. 0.012 = +1.2%)
+    confidence: float       # 0–1 composite confidence score
 
 
 class StockPredictionsResponse(BaseModel):
     computed_at: str
     is_stale: bool
     predictions: list[StockPredictionItem]
+
+
+class StockItem(BaseModel):
+    ticker: str
+    company_name: str | None = None
+    sector: str | None = None
+
+
+class StocksListResponse(BaseModel):
+    total: int
+    stocks: list[StockItem]
+
+
+class BatchStatusResponse(BaseModel):
+    status: Literal["idle", "running", "failed"]
+    is_fresh: bool
+    last_run_at: str | None
+    last_run_duration_seconds: float | None
+    last_success_at: str | None
+    predictions_count: int | None
+    tickers_skipped: int | None
+    last_error: str | None
