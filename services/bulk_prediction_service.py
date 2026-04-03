@@ -1,13 +1,12 @@
-"""BulkPredictionService
+"""BulkPredictionService — global multi-asset predictor.
 
-Read path  → hot path serve do cache em memória (_cache).
-             cache frio (None): batch roda sincronamente antes de responder.
-             cache stale (dia anterior): serve imediatamente + refresh em background.
-Write path → batch job computa todas as previsões Ibovespa e persiste via bulk ops.
+Read path  → hot path serves from in-memory cache (_cache).
+             Cold cache (None): batch runs synchronously before responding.
+             Stale cache (previous day): serves immediately + background refresh.
+Write path → batch trains GlobalPredictor once on all tickers, then persists predictions.
 
-O batch pode ser disparado manualmente via POST /stocks/predictions/refresh.
+The batch job is triggered on first request, on stale cache, or via POST /refresh.
 """
-
 from __future__ import annotations
 
 import asyncio
@@ -17,7 +16,7 @@ from datetime import date, datetime, timezone
 
 from database.repository import Repository
 from integrations.stock_client import StockClient
-from models.regression_predictor import RegressionPredictor
+from models.global_predictor import GlobalPredictor
 
 logger = logging.getLogger(__name__)
 
@@ -69,28 +68,37 @@ class BulkPredictionService:
             "status": self._status,
             "is_fresh": self._is_cache_fresh(),
             "last_run_at": self._last_run_at.isoformat() if self._last_run_at else None,
-            "last_run_duration_seconds": round(self._last_run_duration, 2) if self._last_run_duration is not None else None,
-            "last_success_at": self._last_success_at.isoformat() if self._last_success_at else None,
+            "last_run_duration_seconds": (
+                round(self._last_run_duration, 2)
+                if self._last_run_duration is not None
+                else None
+            ),
+            "last_success_at": (
+                self._last_success_at.isoformat() if self._last_success_at else None
+            ),
             "predictions_count": self._predictions_count,
             "tickers_skipped": self._tickers_skipped,
             "last_error": self._last_error,
         }
 
     async def get_predictions(self) -> dict:
-        # cache frio — não tem nada em memória
+        # cache frio — nothing in memory
         if self._cache is None:
-            logger.info("GET /stocks/predictions – cache frio, executando batch sincronamente")
+            logger.info("GET /stocks/predictions – cold cache, running batch synchronously")
             await self._run_batch()
             return self._build_response(is_stale=False)
 
-        # cache quente e fresco (hoje)
+        # warm and fresh (today)
         if self._is_cache_fresh():
-            logger.info("GET /stocks/predictions – servindo %d previsões do cache", len(self._cache))
+            logger.info(
+                "GET /stocks/predictions – serving %d predictions from cache",
+                len(self._cache),
+            )
             return self._build_response(is_stale=False)
 
-        # cache presente mas stale: serve imediatamente, refresh em background
+        # stale cache: serve immediately, refresh in background
         if not self._refreshing:
-            logger.info("GET /stocks/predictions – cache stale, disparando refresh em background")
+            logger.info("GET /stocks/predictions – stale cache, triggering background refresh")
             asyncio.create_task(self._run_batch())
         return self._build_response(is_stale=True)
 
@@ -128,34 +136,67 @@ class BulkPredictionService:
             self._refreshing = False
 
     def _compute_all(self) -> None:
-        from concurrent.futures import ThreadPoolExecutor, as_completed
-
+        """Train GlobalPredictor on all tickers and persist predictions."""
         total = len(self._tickers)
         logger.info("=" * 60)
-        logger.info(
-            "Batch started – %d tickers queued (max_workers=%d)",
-            total, self._max_workers,
-        )
+        logger.info("Batch started – %d tickers (global model)", total)
         logger.info("=" * 60)
 
-        results: list[dict] = []
-        skipped = 0
+        # --- Step 1: fetch OHLCV for all tickers in parallel ---
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        ticker_dfs: dict[str, object] = {}
 
         with ThreadPoolExecutor(max_workers=self._max_workers) as executor:
             futures = {
-                executor.submit(self._predict_ticker, ticker, i + 1, total): ticker
-                for i, ticker in enumerate(self._tickers)
+                executor.submit(self._fetch_ticker, ticker): ticker
+                for ticker in self._tickers
             }
             for future in as_completed(futures):
-                item = future.result()  # _predict_ticker never raises — always returns dict | None
-                if item is not None:
-                    results.append(item)
-                else:
-                    skipped += 1
+                ticker = futures[future]
+                df = future.result()
+                if df is not None:
+                    ticker_dfs[ticker] = df
+
+        logger.info("Fetched data for %d / %d tickers", len(ticker_dfs), total)
+
+        if not ticker_dfs:
+            raise ValueError("No tickers had available data")
+
+        # --- Step 2: fetch exogenous data once ---
+        exog_df = None
+        try:
+            exog_df = self._client.get_exogenous_data(period="max")
+            logger.info("Exogenous data fetched: %d rows", len(exog_df))
+        except Exception as exc:
+            logger.warning("Exogenous data fetch failed: %s — continuing without", exc)
+
+        # --- Step 3: train global model ---
+        logger.info("Training GlobalPredictor on %d tickers…", len(ticker_dfs))
+        predictor = GlobalPredictor()
+        predictor.train(ticker_dfs, exog_df)
+        logger.info(
+            "GlobalPredictor trained – val_mae=%.4f | dir_acc=%.2f%%",
+            predictor._val_mae, predictor._val_directional_accuracy * 100,
+        )
+
+        # --- Step 4: generate per-ticker predictions ---
+        results: list[dict] = []
+        skipped = 0
+        ticker_list = list(ticker_dfs.keys())
+
+        for i, ticker in enumerate(ticker_list, 1):
+            item = self._predict_ticker_global(
+                predictor, ticker, ticker_dfs[ticker], exog_df, i, len(ticker_list)
+            )
+            if item is not None:
+                results.append(item)
+            else:
+                skipped += 1
 
         logger.info("-" * 60)
         logger.info(
-            "Batch computation done – %d succeeded / %d skipped / %d total",
+            "Batch done – %d succeeded / %d skipped / %d total",
             len(results), skipped, total,
         )
 
@@ -172,28 +213,38 @@ class BulkPredictionService:
         logger.info("Batch complete – %d predictions persisted to DB", len(results))
         logger.info("=" * 60)
 
-    def _predict_ticker(self, ticker: str, pos: int, total: int) -> dict | None:
+    def _fetch_ticker(self, ticker: str) -> object | None:
+        """Fetch OHLCV for a single ticker; returns None on failure."""
         try:
-            df = self._client.get_historical(ticker, period="max")
-            rows = len(df)
-            logger.info("[%d/%d] %s – fetched %d rows of historical data", pos, total, ticker, rows)
+            return self._client.get_historical(ticker, period="max")
+        except Exception as exc:
+            logger.warning("Fetch failed for %s: %s", ticker, exc)
+            return None
 
-            predictor = RegressionPredictor()
-            predictor.train(df)
-            logger.info("[%d/%d] %s – model trained (val_mae=%.4f)", pos, total, ticker, predictor._val_mae)
-
-            result = predictor.predict(df)
+    def _predict_ticker_global(
+        self,
+        predictor: GlobalPredictor,
+        ticker: str,
+        df: object,
+        exog_df: object,
+        pos: int,
+        total: int,
+    ) -> dict | None:
+        """Run inference for one ticker using the shared global model."""
+        try:
+            result = predictor.predict(ticker, df, exog_df)
             price = round(float(df["Close"].iloc[-1]), 2)
-
             logger.info(
-                "[%d/%d] %s – prediction=%+.4f%% | confidence=%.2f | price=R$%.2f",
-                pos, total, ticker, result["prediction"], result["confidence"], price,
+                "[%d/%d] %s – expected_return=%+.4f | confidence=%.4f | price=R$%.2f",
+                pos, total, ticker,
+                result["expected_return"], result["confidence"], price,
             )
             return {
                 "ticker": ticker.replace(".SA", ""),
                 "_raw_ticker": ticker,
                 "price": price,
-                "prediction": result["prediction"],
+                "expected_return": result["expected_return"],
+                "predicted_price": result["predicted_price"],
                 "confidence": result["confidence"],
                 "_val_mae": predictor._val_mae,
             }
@@ -206,18 +257,18 @@ class BulkPredictionService:
     # ------------------------------------------------------------------
 
     def _persist_all(self, results: list[dict]) -> None:
-        logger.info("Persistindo %d previsões em bulk...", len(results))
+        logger.info("Persisting %d predictions in bulk…", len(results))
 
         raw_tickers = [item.get("_raw_ticker", item["ticker"] + ".SA") for item in results]
 
         # 1 call — upsert all stocks
         self._repo.bulk_upsert_stocks(raw_tickers)
 
-        # 1 call — insert all training runs, get back {ticker: id}
+        # 1 call — insert all training runs
         training_run_records = [
             {
                 "ticker": item.get("_raw_ticker", item["ticker"] + ".SA"),
-                "model_version": "regression_v1",
+                "model_version": "global_xgb_v1",
                 "dataset_period": "max",
                 "val_mae": item.get("_val_mae"),
             }
@@ -226,11 +277,12 @@ class BulkPredictionService:
         ticker_to_run_id = self._repo.bulk_save_training_runs(training_run_records)
 
         # 1 call — insert all predictions
+        # Store expected_return * 100 as predicted_change_percentage for DB compat
         prediction_records = [
             {
                 "ticker": item.get("_raw_ticker", item["ticker"] + ".SA"),
-                "model_version": "regression_v1",
-                "predicted_change_percentage": item["prediction"],
+                "model_version": "global_xgb_v1",
+                "predicted_change_percentage": round(item["expected_return"] * 100, 4),
                 "confidence_level": item["confidence"],
                 "price": item["price"],
                 "training_run_id": ticker_to_run_id.get(
@@ -260,6 +312,9 @@ class BulkPredictionService:
                     "ticker": p["ticker"].replace(".SA", ""),
                     "price": float(p.get("price") or 0),
                     "prediction": float(p.get("predicted_change_percentage") or 0),
+                    "expected_return": float(
+                        (p.get("predicted_change_percentage") or 0) / 100
+                    ),
                     "confidence": float(p.get("confidence_level") or 0),
                 }
                 for p in predictions
