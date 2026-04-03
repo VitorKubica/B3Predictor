@@ -12,3 +12,4 @@ pytest
 httpx
 xgboost
 pytest-asyncio
+supabase==2.10.0
