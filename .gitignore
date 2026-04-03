@@ -10,3 +10,6 @@ models_cache/
 .eggs/
 dist/
 build/
+.claude/
+CLAUDE.md
+.mcp.json

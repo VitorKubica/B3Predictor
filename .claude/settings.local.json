@@ -17,5 +17,9 @@
       "Bash(ls:*)",
       "Bash(.venv/Scripts/pip install:*)"
     ]
-  }
+  },
+  "enabledMcpjsonServers": [
+    "supabase"
+  ],
+  "enableAllProjectMcpServers": true
 }

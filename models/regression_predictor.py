@@ -61,6 +61,11 @@ class RegressionPredictor:
         features = self._compute_features(df)
         target = self._compute_target(df)
         valid_idx = features.dropna().index.intersection(target.dropna().index)[:-1]
+        if valid_idx.empty:
+            raise ValueError(
+                f"Not enough data to train after feature computation "
+                f"(got {len(df)} rows, need at least 22 after rolling windows)"
+            )
         X = features.loc[valid_idx]
         y = target.loc[valid_idx]
         split = int(len(X) * 0.8)
@@ -82,7 +87,10 @@ class RegressionPredictor:
             features = self._last_features
         else:
             features = self._compute_features(df)
-        last = features.dropna().iloc[[-1]]
+        clean = features.dropna()
+        if clean.empty:
+            raise ValueError("No valid feature rows available for prediction")
+        last = clean.iloc[[-1]]
         raw_pred = float(self._model.predict(last)[0])
         vol = float(last["volatility_20"].iloc[0])
         multiplier = float(np.clip(1 / (1 + vol), 0.5, 1.0))

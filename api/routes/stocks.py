@@ -1,9 +1,18 @@
 from fastapi import APIRouter, Depends, Path
-from api.schemas import StockDataResponse
-from api.dependencies import get_stock_service
+
+from api.dependencies import get_repository, get_stock_service
+from api.schemas import StockDataResponse, StockItem, StocksListResponse
+from database.repository import Repository
 from services.stock_service import StockService
 
 router = APIRouter(prefix="/stocks", tags=["stocks"])
+
+
+@router.get("", response_model=StocksListResponse)
+def list_stocks(repo: Repository = Depends(get_repository)) -> dict:
+    """Return all stocks that have been seen by the prediction pipeline."""
+    stocks = repo.get_stocks()
+    return {"total": len(stocks), "stocks": stocks}
 
 
 @router.get("/{ticker}", response_model=StockDataResponse)
