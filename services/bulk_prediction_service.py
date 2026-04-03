@@ -164,10 +164,15 @@ class BulkPredictionService:
             raise ValueError("No tickers had available data")
 
         # --- Step 2: fetch exogenous data once ---
+        import pandas as _pd
         exog_df = None
         try:
-            exog_df = self._client.get_exogenous_data(period="max")
-            logger.info("Exogenous data fetched: %d rows", len(exog_df))
+            _raw_exog = self._client.get_exogenous_data(period="max")
+            if isinstance(_raw_exog, _pd.DataFrame) and not _raw_exog.empty:
+                exog_df = _raw_exog
+                logger.info("Exogenous data fetched: %d rows", len(exog_df))
+            else:
+                logger.info("Exogenous data unavailable or empty — continuing without")
         except Exception as exc:
             logger.warning("Exogenous data fetch failed: %s — continuing without", exc)
 

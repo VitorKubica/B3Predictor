@@ -10,8 +10,8 @@ MOCK_RESPONSE = {
     "computed_at": "2026-04-01T18:30:00Z",
     "is_stale": False,
     "predictions": [
-        {"ticker": "PETR4", "price": 32.15, "prediction": 1.2, "confidence": 87.5},
-        {"ticker": "VALE3", "price": 68.90, "prediction": -0.8, "confidence": 82.1},
+        {"ticker": "PETR4", "price": 32.15, "prediction": 1.2, "expected_return": 0.012, "confidence": 87.5},
+        {"ticker": "VALE3", "price": 68.90, "prediction": -0.8, "expected_return": -0.008, "confidence": 82.1},
     ],
 }
 
@@ -47,7 +47,7 @@ def test_get_predictions_response_schema(client):
     assert "is_stale" in data
     assert isinstance(data["predictions"], list)
     first = data["predictions"][0]
-    assert set(first.keys()) == {"ticker", "price", "prediction", "confidence"}
+    assert set(first.keys()) == {"ticker", "price", "prediction", "expected_return", "confidence"}
 
 
 def test_get_predictions_sorted_by_confidence(client):

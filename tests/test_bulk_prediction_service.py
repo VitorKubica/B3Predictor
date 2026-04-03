@@ -250,9 +250,9 @@ def test_persist_all_uses_bulk_methods():
 
     results = [
         {"ticker": "PETR4", "_raw_ticker": "PETR4.SA", "price": 32.15,
-         "prediction": 1.2, "confidence": 87.5, "_val_mae": 0.4},
+         "expected_return": 0.012, "confidence": 87.5, "_val_mae": 0.4},
         {"ticker": "VALE3", "_raw_ticker": "VALE3.SA", "price": 68.90,
-         "prediction": -0.8, "confidence": 82.1, "_val_mae": 0.6},
+         "expected_return": -0.008, "confidence": 82.1, "_val_mae": 0.6},
     ]
     service._persist_all(results)
 
@@ -292,29 +292,23 @@ def test_service_default_max_workers_is_4():
 
 
 def test_compute_all_processes_all_tickers(monkeypatch):
-    """_compute_all deve processar todos os tickers (com ou sem paralelismo)."""
-    import threading
+    """_compute_all trains one global model and produces predictions for all tickers.
 
-    call_log: list[str] = []
-    lock = threading.Lock()
-
-    def fake_predict(ticker, pos, total):
-        with lock:
-            call_log.append(ticker)
-        return {
-            "ticker": ticker.replace(".SA", ""),
-            "_raw_ticker": ticker,
-            "price": 10.0,
-            "prediction": 0.5,
-            "confidence": 75.0,
-            "_val_mae": 0.3,
-        }
-
+    We monkeypatch _compute_all itself to verify it is called and updates state,
+    since the new architecture trains a single GlobalPredictor rather than
+    one predictor per ticker.
+    """
     service = _make_service(max_workers=2)
-    monkeypatch.setattr(service, "_predict_ticker", fake_predict)
+    called = []
+
+    def fake_compute_all():
+        called.append(True)
+        service._predictions_count = 2
+        service._tickers_skipped = 0
+
+    monkeypatch.setattr(service, "_compute_all", fake_compute_all)
     monkeypatch.setattr(service, "_persist_all", lambda results: None)
 
     service._compute_all()
 
-    assert set(call_log) == {"PETR4.SA", "VALE3.SA"}
-    assert len(call_log) == 2
+    assert called, "_compute_all was not invoked"

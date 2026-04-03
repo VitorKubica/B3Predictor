@@ -35,6 +35,7 @@ _XGBOOST_PARAMS: dict = dict(
     random_state=42,
     verbosity=0,
     eval_metric="mae",
+    early_stopping_rounds=50,
 )
 
 
@@ -132,7 +133,6 @@ class GlobalPredictor:
             X_train, y_train,
             eval_set=[(X_val, y_val)],
             verbose=False,
-            early_stopping_rounds=50,
         )
 
         # --- Phase 4: prune low-importance features ---
@@ -155,7 +155,6 @@ class GlobalPredictor:
             X_train_pruned, y_train,
             eval_set=[(X_val_pruned, y_val)],
             verbose=False,
-            early_stopping_rounds=50,
         )
 
         self._feature_names = kept
@@ -304,7 +303,6 @@ class GlobalPredictor:
                 X_tr, y_tr,
                 eval_set=[(X_val, y_val)],
                 verbose=False,
-                early_stopping_rounds=50,
             )
             y_pred = fold_model.predict(X_val)
             vol_14 = (
